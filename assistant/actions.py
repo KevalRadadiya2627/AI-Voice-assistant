@@ -18,13 +18,38 @@ SEARCH_SITES = {
 
 BROWSERS = {
     "brave": (["Brave"], "https://search.brave.com/search?q={query}"),
-    "brave browser": (["Brave"], "https://search.brave.com/search?q={query}"),
     "chrome": (["Google Chrome", "Chrome"], "https://www.google.com/search?q={query}"),
-    "google chrome": (["Google Chrome", "Chrome"], "https://www.google.com/search?q={query}"),
     "edge": (["Microsoft Edge", "Edge"], "https://www.bing.com/search?q={query}"),
-    "microsoft edge": (["Microsoft Edge", "Edge"], "https://www.bing.com/search?q={query}"),
     "firefox": (["Firefox", "Mozilla Firefox"], "https://www.google.com/search?q={query}"),
+    "opera": (["Opera"], "https://www.google.com/search?q={query}"),
+    "opera gx": (["Opera GX"], "https://www.google.com/search?q={query}"),
+    "vivaldi": (["Vivaldi"], "https://www.google.com/search?q={query}"),
 }
+
+PLATFORM_ALIASES = {
+    "google chrome": "chrome",
+    "chrome browser": "chrome",
+    "chorme": "chrome",
+    "microsoft edge": "edge",
+    "edge browser": "edge",
+    "brave browser": "brave",
+    "mozilla firefox": "firefox",
+    "firefox browser": "firefox",
+}
+
+
+def normalize_platform(platform):
+    name = " ".join(platform.casefold().split())
+
+    if name in PLATFORM_ALIASES:
+        return PLATFORM_ALIASES[name]
+
+    # Handles phrases such as "chorme google chrome" by using the recognized suffix.
+    for alias in sorted(PLATFORM_ALIASES, key=len, reverse=True):
+        if name.endswith(" " + alias):
+            return PLATFORM_ALIASES[alias]
+
+    return name
 
 
 def find_start_menu_shortcut(target):
@@ -62,7 +87,7 @@ def find_start_menu_shortcut(target):
 def perform_action(action, argument):
     if action == "platform_search":
         platform, search_text = argument
-        platform_name = platform.casefold().strip()
+        platform_name = normalize_platform(platform)
         encoded_query = urllib.parse.quote_plus(search_text)
 
         if platform_name in BROWSERS:
@@ -84,15 +109,24 @@ def perform_action(action, argument):
             os.startfile(str(shortcut), arguments=url)
             return f"Searching for {search_text} in {platform}."
 
+        if platform_name == "spotify":
+            spotify_uri = f"spotify:search:{encoded_query}"
+            try:
+                os.startfile(spotify_uri)
+                return f"Searching Spotify for {search_text}."
+            except OSError:
+                url = f"https://open.spotify.com/search/{encoded_query}"
+                webbrowser.open(url)
+                return f"Opening Spotify search for {search_text} in your browser."
+
         if platform_name in SEARCH_SITES:
             url = SEARCH_SITES[platform_name].format(query=encoded_query)
             webbrowser.open(url)
             return f"Searching {platform} for {search_text}."
 
         return (
-            f"I do not know the search platform {platform}. "
-            "Try YouTube, Google, Brave Search, Bing, DuckDuckGo, "
-            "Brave, Chrome, Edge, or Firefox."
+            f"Search is not configured for {platform}. "
+            "You can still open an installed app with 'open <app name>'."
         )
 
     if action == "open":
@@ -137,3 +171,4 @@ def perform_action(action, argument):
         return f"Searching for {argument}."
 
     return "That action is not supported."
+
