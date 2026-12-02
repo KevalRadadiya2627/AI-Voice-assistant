@@ -1,14 +1,11 @@
-from assistant.listener import listen
-from assistant.speaker import speak
 from assistant.commands import parse_command
 from assistant.actions import perform_action
 
+print("Type a command. Type 'stop listening' to exit.")
 
-def main():
-    speak("Assistant is ready. Say a command, or say stop listening.")
-
+try:
     while True:
-        phrase = listen()
+        phrase = input("You: ").strip()
 
         if not phrase:
             continue
@@ -16,15 +13,13 @@ def main():
         action, argument = parse_command(phrase)
 
         if action == "stop":
-            speak("Goodbye.")
+            print("Assistant: Goodbye.")
             break
 
         if action:
-            response = perform_action(action, argument)
-            speak(response)
+            print("Assistant:", perform_action(action, argument))
         else:
-            speak("I do not know that command yet.")
+            print("Assistant: I do not know that command yet.")
 
-
-if __name__ == "__main__":
-    main()
+except KeyboardInterrupt:
+    print("\nAssistant: Stopped.")
