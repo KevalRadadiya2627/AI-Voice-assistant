@@ -1,8 +1,19 @@
+import re
+
+
 def parse_command(phrase):
     text = phrase.strip()
 
     if text.lower() in {"stop", "stop listening", "quit", "exit", "goodbye"}:
         return "stop", None
+
+    match = re.fullmatch(
+        r"open\s+youtube\s+and\s+search\s+(?:for\s+)?(.+)",
+        text,
+        re.IGNORECASE,
+    )
+    if match:
+        return "youtube_search", match.group(1).strip()
 
     for prefix in ("open ", "launch ", "start "):
         if text.lower().startswith(prefix):

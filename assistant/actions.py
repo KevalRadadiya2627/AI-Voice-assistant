@@ -41,6 +41,12 @@ def find_start_menu_shortcut(target):
 
 
 def perform_action(action, argument):
+    if action == "youtube_search":
+        query = urllib.parse.quote_plus(argument)
+        url = f"https://www.youtube.com/results?search_query={query}"
+        webbrowser.open(url)
+        return f"Searching YouTube for {argument}."
+
     if action == "open":
         target = argument.strip().strip('"')
         target_lower = target.casefold()
