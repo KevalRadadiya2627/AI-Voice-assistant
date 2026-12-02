@@ -44,7 +44,6 @@ def normalize_platform(platform):
     if name in PLATFORM_ALIASES:
         return PLATFORM_ALIASES[name]
 
-    # Handles phrases such as "chorme google chrome" by using the recognized suffix.
     for alias in sorted(PLATFORM_ALIASES, key=len, reverse=True):
         if name.endswith(" " + alias):
             return PLATFORM_ALIASES[alias]
@@ -85,6 +84,25 @@ def find_start_menu_shortcut(target):
 
 
 def perform_action(action, argument):
+    if action == "whatsapp_message":
+        contact, message = argument
+        encoded_message = urllib.parse.quote(message, safe="")
+        desktop_url = f"whatsapp://send?text={encoded_message}"
+
+        try:
+            os.startfile(desktop_url)
+            return (
+                f"Opened WhatsApp Desktop with your message ready. "
+                f"Select {contact}, review the message, and press Send."
+            )
+        except OSError:
+            browser_url = f"https://wa.me/?text={encoded_message}"
+            webbrowser.open(browser_url)
+            return (
+                f"Opened WhatsApp in your browser with the message ready. "
+                f"Select {contact}, review the message, and press Send."
+            )
+
     if action == "platform_search":
         platform, search_text = argument
         platform_name = normalize_platform(platform)
@@ -171,4 +189,5 @@ def perform_action(action, argument):
         return f"Searching for {argument}."
 
     return "That action is not supported."
+
 
