@@ -34,6 +34,8 @@ class JarvisDashboard:
         self.events = queue.Queue()
         self.busy = False
         self.listening = False
+        self.voice_mode = False
+        self.voice_stop_event = None
         self.phase = 0
 
         self._build_layout()
@@ -140,9 +142,11 @@ class JarvisDashboard:
         tips.grid(row=2, column=0, sticky="ew")
         tk.Label(
             tips,
-            text="Press the MIC button to\nspeak one command.\n\n"
-                 "Try:\nOpen YouTube\nSearch for Python\n"
-                 "Open Brave and search music",
+            text="MIC: one command per click.\n"
+                 "VOICE MODE: say Hey Jarvis.\n\n"
+                 "Try:\nHey Jarvis, open YouTube\n"
+                 "Hey Jarvis, search Python\n\n"
+                 "Voice mode uses online recognition.\nTurn it off when done.",
             justify="left", bg=PANEL, fg=MUTED,
             font=(FONT, 9), padx=15, pady=7
         ).pack(anchor="w")
@@ -252,7 +256,15 @@ class JarvisDashboard:
             activeforeground=TEXT, relief="flat", bd=0,
             font=(MONO, 10, "bold"), padx=16, pady=12, cursor="hand2"
         )
-        self.mic_button.grid(row=0, column=2, padx=(8, 8), pady=8)
+        self.mic_button.grid(row=0, column=2, padx=(8, 6), pady=8)
+
+        self.voice_mode_button = tk.Button(
+            bar, text="VOICE MODE OFF", command=self._toggle_voice_mode,
+            bg="#102b3b", fg=GREEN, activebackground="#16435a",
+            activeforeground=TEXT, relief="flat", bd=0,
+            font=(MONO, 9, "bold"), padx=12, pady=12, cursor="hand2"
+        )
+        self.voice_mode_button.grid(row=0, column=3, padx=6, pady=8)
 
         self.run_button = tk.Button(
             bar, text="RUN  ➤", command=self._submit_entry,
@@ -260,7 +272,7 @@ class JarvisDashboard:
             activeforeground="white", relief="flat", bd=0,
             font=(MONO, 10, "bold"), padx=18, pady=12, cursor="hand2"
         )
-        self.run_button.grid(row=0, column=3, padx=(0, 10), pady=8)
+        self.run_button.grid(row=0, column=4, padx=(0, 10), pady=8)
 
     def _clear_placeholder(self, _event=None):
         if self.command_entry.get() == "Type a command, e.g. Open YouTube":
@@ -283,6 +295,10 @@ class JarvisDashboard:
         action, argument = parse_command(phrase)
 
         if action == "stop":
+            if self.voice_stop_event:
+                self.voice_mode = False
+                self.voice_stop_event.set()
+                self.voice_mode_button.configure(text="VOICE MODE OFF", fg=GREEN)
             self._set_status("Assistant stopped", False)
             self._add_log("JARVIS", "Assistant stopped.")
             return
@@ -311,7 +327,7 @@ class JarvisDashboard:
         self.events.put(("reply", result))
 
     def _listen_once(self):
-        if self.busy or self.listening:
+        if self.busy or self.listening or self.voice_mode:
             return
 
         self.listening = True
@@ -319,13 +335,50 @@ class JarvisDashboard:
         self._set_status("Listening for one command...", True)
         threading.Thread(target=self._capture_voice, daemon=True).start()
 
+    def _toggle_voice_mode(self):
+        if self.voice_mode:
+            self.voice_mode = False
+            if self.voice_stop_event:
+                self.voice_stop_event.set()
+            self.voice_mode_button.configure(text="VOICE MODE OFF", fg=GREEN)
+            self._set_status("Hands-free mode stopped", False)
+            return
+
+        if self.busy or self.listening:
+            self._set_status("Wait for the current voice action to finish.", False)
+            return
+
+        self.voice_mode = True
+        self.voice_stop_event = threading.Event()
+        self.voice_mode_button.configure(text="STOP VOICE MODE", fg=RED)
+        self._set_status("Starting hands-free mode...", True)
+        threading.Thread(
+            target=self._continuous_voice,
+            args=(self.voice_stop_event,),
+            daemon=True
+        ).start()
+
+    def _continuous_voice(self, stop_event):
+        try:
+            from assistant.listener import listen_continuously
+
+            listen_continuously(
+                stop_event,
+                lambda phrase: self.events.put(("handsfree_phrase", phrase)),
+                lambda status: self.events.put(("voice_status", status)),
+            )
+        except Exception as error:
+            self.events.put(("voice_error", str(error)))
+        finally:
+            self.events.put(("voice_stopped", None))
+
     def _capture_voice(self):
         try:
             from assistant.listener import listen
             phrase = listen()
         except Exception as error:
-            phrase = ""
             self.events.put(("voice_error", str(error)))
+            return
         self.events.put(("voice", phrase))
 
     def _poll_events(self):
@@ -333,7 +386,21 @@ class JarvisDashboard:
             while True:
                 kind, value = self.events.get_nowait()
 
-                if kind == "voice":
+                if kind == "voice_status":
+                    if self.voice_mode:
+                        self._set_status(value, True)
+
+                elif kind == "handsfree_phrase":
+                    self._submit(f"Hey Jarvis, {value}")
+
+                elif kind == "voice_stopped":
+                    if self.voice_mode:
+                        self.voice_mode = False
+                        self.voice_mode_button.configure(text="VOICE MODE OFF", fg=GREEN)
+                        if not self.busy:
+                            self._set_status("Hands-free mode stopped", False)
+
+                elif kind == "voice":
                     self.listening = False
                     self.mic_button.configure(text="🎙  MIC", state="normal")
                     if value:
@@ -342,12 +409,22 @@ class JarvisDashboard:
                         self._set_status("No speech detected. Try again.", False)
 
                 elif kind == "voice_error":
-                    self._add_log("JARVIS", f"Microphone error: {value}")
+                    self.listening = False
+                    self.voice_mode = False
+                    if self.voice_stop_event:
+                        self.voice_stop_event.set()
+                    self.mic_button.configure(text="🎙  MIC", state="normal")
+                    self.voice_mode_button.configure(text="VOICE MODE OFF", fg=GREEN)
+                    self._add_log("JARVIS", value)
+                    self._set_status(value, False)
 
                 elif kind == "reply":
                     self.busy = False
                     self._add_log("JARVIS", value)
-                    self._set_status("Awaiting command", False)
+                    if self.voice_mode:
+                        self._set_status("Voice mode active. Say Hey Jarvis.", True)
+                    else:
+                        self._set_status("Awaiting command", False)
                     try:
                         from assistant.speaker import speak
                         speak(value)
@@ -371,10 +448,14 @@ class JarvisDashboard:
     def _set_status(self, message, active):
         color = CYAN if active else CYAN_DIM
         self.center_status.configure(text=message, fg=color)
-        self.top_status.configure(
-            text="● PROCESSING" if active else "● SYSTEM ONLINE",
-            fg=CYAN if active else GREEN
-        )
+        if self.voice_mode:
+            top_text, top_color = "● HANDS-FREE ON", GREEN
+        elif active:
+            top_text, top_color = "● PROCESSING", CYAN
+        else:
+            top_text, top_color = "● SYSTEM ONLINE", GREEN
+
+        self.top_status.configure(text=top_text, fg=top_color)
 
     def _refresh_clock(self):
         self.clock_label.configure(
@@ -459,4 +540,9 @@ class JarvisDashboard:
 
 def run():
     JarvisDashboard().run()
+
+
+
+
+
 
