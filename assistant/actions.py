@@ -8,6 +8,25 @@ from pathlib import Path
 from config import WEBSITES, WINDOWS_APPS
 
 
+SEARCH_SITES = {
+    "youtube": "https://www.youtube.com/results?search_query={query}",
+    "google": "https://www.google.com/search?q={query}",
+    "brave search": "https://search.brave.com/search?q={query}",
+    "bing": "https://www.bing.com/search?q={query}",
+    "duckduckgo": "https://duckduckgo.com/?q={query}",
+}
+
+BROWSERS = {
+    "brave": (["Brave"], "https://search.brave.com/search?q={query}"),
+    "brave browser": (["Brave"], "https://search.brave.com/search?q={query}"),
+    "chrome": (["Google Chrome", "Chrome"], "https://www.google.com/search?q={query}"),
+    "google chrome": (["Google Chrome", "Chrome"], "https://www.google.com/search?q={query}"),
+    "edge": (["Microsoft Edge", "Edge"], "https://www.bing.com/search?q={query}"),
+    "microsoft edge": (["Microsoft Edge", "Edge"], "https://www.bing.com/search?q={query}"),
+    "firefox": (["Firefox", "Mozilla Firefox"], "https://www.google.com/search?q={query}"),
+}
+
+
 def find_start_menu_shortcut(target):
     """Find an app shortcut by its exact Start Menu name."""
     folders = [
@@ -41,11 +60,40 @@ def find_start_menu_shortcut(target):
 
 
 def perform_action(action, argument):
-    if action == "youtube_search":
-        query = urllib.parse.quote_plus(argument)
-        url = f"https://www.youtube.com/results?search_query={query}"
-        webbrowser.open(url)
-        return f"Searching YouTube for {argument}."
+    if action == "platform_search":
+        platform, search_text = argument
+        platform_name = platform.casefold().strip()
+        encoded_query = urllib.parse.quote_plus(search_text)
+
+        if platform_name in BROWSERS:
+            shortcut_names, url_template = BROWSERS[platform_name]
+            shortcut = None
+
+            for shortcut_name in shortcut_names:
+                shortcut = find_start_menu_shortcut(shortcut_name)
+                if shortcut:
+                    break
+
+            if not shortcut:
+                return (
+                    f"I could not find {platform}. "
+                    "Check its exact name in the Windows Start Menu."
+                )
+
+            url = url_template.format(query=encoded_query)
+            os.startfile(str(shortcut), arguments=url)
+            return f"Searching for {search_text} in {platform}."
+
+        if platform_name in SEARCH_SITES:
+            url = SEARCH_SITES[platform_name].format(query=encoded_query)
+            webbrowser.open(url)
+            return f"Searching {platform} for {search_text}."
+
+        return (
+            f"I do not know the search platform {platform}. "
+            "Try YouTube, Google, Brave Search, Bing, DuckDuckGo, "
+            "Brave, Chrome, Edge, or Firefox."
+        )
 
     if action == "open":
         target = argument.strip().strip('"')
@@ -59,21 +107,18 @@ def perform_action(action, argument):
             subprocess.Popen(WINDOWS_APPS[target_lower])
             return f"Opening {target}."
 
-        # Open a file or folder when you provide its path.
         path = Path(target).expanduser()
 
         if path.exists():
             os.startfile(str(path.resolve()))
             return f"Opening {target}."
 
-        # Look for an installed app's Start Menu shortcut.
         shortcut = find_start_menu_shortcut(target)
 
         if shortcut:
             os.startfile(str(shortcut))
             return f"Opening {target}."
 
-        # Also allow executable programs available on PATH.
         executable = shutil.which(target)
 
         if executable:

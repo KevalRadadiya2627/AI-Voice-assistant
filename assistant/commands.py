@@ -8,12 +8,14 @@ def parse_command(phrase):
         return "stop", None
 
     match = re.fullmatch(
-        r"open\s+youtube\s+and\s+search\s+(?:for\s+)?(.+)",
+        r"open\s+(.+?)\s+and\s+search\s+(?:for\s+)?(.+)",
         text,
         re.IGNORECASE,
     )
     if match:
-        return "youtube_search", match.group(1).strip()
+        platform = match.group(1).strip()
+        query = match.group(2).strip()
+        return "platform_search", (platform, query)
 
     for prefix in ("open ", "launch ", "start "):
         if text.lower().startswith(prefix):
